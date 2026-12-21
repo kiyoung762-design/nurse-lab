@@ -98,6 +98,7 @@
   let currentPrompts = [];
   let libFilter = 'all';
   let matrixOpen = false;
+  let currentSummary = null;
 
   function baseState() {
     return {
@@ -378,8 +379,16 @@
     $$('.note-item', box).forEach(el => el.addEventListener('click', () => openNote(el.dataset.id, true)));
   }
 
+  function firstBodyLine(body) {
+    const lines = String(body || '').split(/\r?\n/).map(s => s.replace(/^[\s•·\-–]+/, '').trim());
+    const line = lines.find(s => s && !BM_LINE_RE.test(s));
+    return line ? clipText(line, 130) : '';
+  }
+
   function noteItemHtml(n) {
-    const kws = (n.summary && n.summary.keywords || []).slice(0, 4);
+    const sm = summaryOf(n);
+    const kws = (sm.keywords || []).slice(0, 4).map(k => k.term || k);
+    const preview = sm.line || firstBodyLine(n.body);
     return `<button class="note-item" type="button" data-id="${esc(n.id)}">
       <div class="note-item-main">
         <div class="note-item-title">${esc(n.title || '제목 없는 노트')}</div>
@@ -389,6 +398,7 @@
           ${n.durationSec ? `<span>·</span><span>녹음 ${fmtClock(n.durationSec)}</span>` : ''}
           ${kws.length ? `<span>·</span><span>${esc(kws.join(', '))}</span>` : ''}
         </div>
+        ${preview ? `<div class="note-item-summary">${esc(preview)}</div>` : ''}
       </div>
       <div class="note-item-side">${esc(((n.body || '').length + '자'))}</div>
     </button>`;
@@ -656,6 +666,14 @@
     currentAudioUrl = URL.createObjectURL(blob);
     showAudioPanel(audioId, durSec, currentAudioUrl);
     const ok = saveNote({ silent: true });
+    // 녹음 정지 직후 본문이 있으면 주요 내용 요약을 자동 갱신
+    if (ok && $('#noteBody').value.trim()) {
+      const sum = extractSummary($('#noteBody').value, currentSummary);
+      currentSummary = sum;
+      renderSummaryPanel(sum);
+      const n = state.notes.find(x => x.id === currentNoteId);
+      if (n) { n.summary = sum; saveState(); renderNotesList(); renderRecentNotes(); }
+    }
     if (ok) toast('녹음 저장 완료 · ' + fmtClock(durSec));
   }
 
@@ -714,6 +732,7 @@
     $('#audioPanel').hidden = true;
     $('#audioPlayer').removeAttribute('src');
     $('#summaryPanel').hidden = true;
+    currentSummary = null;
     updateBodyCount();
     $('#deleteNoteBtn').hidden = true;
   }
@@ -755,33 +774,86 @@
       $('#audioPanel').hidden = true;
       $('#audioPlayer').removeAttribute('src');
     }
-    renderSummaryPanel(n.summary, n);
+    currentSummary = null;
+    const sm = summaryOf(n);
+    n.summary = sm;
+    renderSummaryPanel(sm, n);
     if (goRecord) setTab('record');
     window.scrollTo({ top: 0 });
   }
 
-  function renderSummaryPanel(sum, note) {
+  function updateTaskCount() {
+    const tasks = (currentSummary && currentSummary.tasks) || [];
+    const el = $('#sumTaskCount');
+    if (!el) return;
+    el.textContent = tasks.length ? tasks.filter(t => t.done).length + ' / ' + tasks.length + ' 완료' : '';
+  }
+
+  function renderSummaryPanel(sum) {
     const panel = $('#summaryPanel');
-    if (!sum || !((sum.keywords && sum.keywords.length) || (sum.stats && sum.stats.length) || (sum.actions && sum.actions.length))) {
-      panel.hidden = true; return;
-    }
+    if (!panel) return;
+    if (!sum) { panel.hidden = true; currentSummary = null; return; }
+    const hasAny = (sum.keySentences && sum.keySentences.length) || (sum.keywords && sum.keywords.length) ||
+      (sum.stats && sum.stats.length) || (sum.tasks && sum.tasks.length) || (sum.actions && sum.actions.length);
+    if (!hasAny) { panel.hidden = true; currentSummary = null; return; }
     panel.hidden = false;
-    $('#sumLine').textContent = sum.line || '';
+    currentSummary = sum;
+
+    // 1. 핵심 요약 (원래 순서대로 3~4줄)
+    const core = sum.keySentences || [];
+    $('#sumCore').innerHTML = core.length
+      ? core.map(t => `<li>${esc(t)}</li>`).join('')
+      : '<li class="sum-empty-item">핵심 문장을 찾지 못했어요.</li>';
+
+    // 2. 북마크 포인트 (태그별)
+    const bms = sum.bookmarks || {};
+    const bmHtml = BM_ORDER.map(([key, label]) => {
+      const items = bms[key] || [];
+      if (!items.length) return '';
+      return `<div class="bm-group"><span class="bm-tag">${esc(label)}</span><ul class="bm-items">${items.map(it =>
+        `<li><span class="bm-time">[${esc(it.time)}]</span>${it.text ? esc(it.text) : '<span class="sum-empty">메모 없음</span>'}</li>`).join('')}</ul></div>`;
+    }).join('');
+    $('#sumBookmarks').innerHTML = bmHtml || '<p class="sum-empty">기록된 북마크가 없어요.</p>';
+
+    // 3. 주요 개념 · 수치 (개념 칩은 논문 검색으로 연결)
     const kwBox = $('#sumKw');
-    kwBox.innerHTML = (sum.keywords || []).map(k => `<button class="kw-chip" type="button" data-kw="${esc(k.term || k)}" title="PubMed·OpenAlex에서 검색">${esc(k.term || k)}</button>`).join('') || '<span class="hint">추출된 키워드가 없어요.</span>';
+    const kws = sum.keywords || [];
+    kwBox.innerHTML = kws.length
+      ? kws.map(k => `<button class="kw-chip" type="button" data-kw="${esc(k.term || k)}" title="PubMed·OpenAlex에서 검색">${esc(k.term || k)}</button>`).join('')
+      : '';
     $$('.kw-chip', kwBox).forEach(b => b.addEventListener('click', () => {
       const term = b.dataset.kw;
       setTab('search');
       $('#searchInput').value = term;
       runSearch(term);
     }));
+    const kwSet = new Set(kws.map(k => String(k.term || k).toLowerCase()));
+    const stats = (sum.stats || []).filter(st => !kwSet.has(String(st).toLowerCase()));
     const statsBox = $('#sumStats');
-    const stats = sum.stats || [];
-    $('#sumStatsBlock').hidden = !stats.length;
-    statsBox.innerHTML = stats.map(s => `<span class="kw-chip stat">${esc(s)}</span>`).join('');
-    const actions = sum.actions || [];
-    $('#sumActionBlock').hidden = !actions.length;
-    $('#sumActions').innerHTML = actions.map(a => `<li>${esc(a)}</li>`).join('');
+    statsBox.hidden = !stats.length;
+    statsBox.innerHTML = stats.map(st => `<span class="kw-chip stat">${esc(st)}</span>`).join('');
+    if (!kws.length && !stats.length) {
+      kwBox.innerHTML = '<p class="sum-empty">뽑을 개념·수치가 없어요.</p>';
+    }
+
+    // 4. 과제 · 마감 · 확인할 일 (체크 상태는 노트에 영구 저장)
+    if (!Array.isArray(sum.tasks)) sum.tasks = (sum.actions || []).map(a => ({ text: String(a), done: false }));
+    const tasks = sum.tasks;
+    const taskBox = $('#sumTasks');
+    taskBox.innerHTML = tasks.length
+      ? tasks.map((t, i) => `<label class="task-item"><input type="checkbox" data-task-idx="${i}"${t.done ? ' checked' : ''}><span>${esc(t.text)}</span></label>`).join('')
+      : '<p class="sum-empty">과제·확인할 일 문장이 없어요.</p>';
+    updateTaskCount();
+    $$('input[type="checkbox"]', taskBox).forEach(cb => cb.addEventListener('change', () => {
+      const i = Number(cb.dataset.taskIdx);
+      if (!currentSummary || !currentSummary.tasks || !currentSummary.tasks[i]) return;
+      currentSummary.tasks[i].done = cb.checked;
+      updateTaskCount();
+      if (currentNoteId) {
+        const n = state.notes.find(x => x.id === currentNoteId);
+        if (n) { n.summary = currentSummary; saveState(); }
+      }
+    }));
   }
 
   function saveNote(opts) {
@@ -801,7 +873,7 @@
     note.audioId = working.audioId || null;
     note.durationSec = working.durationSec || 0;
     note.bookmarks = working.bookmarks.slice();
-    note.summary = extractSummary(body);
+    note.summary = extractSummary(body, currentSummary || note.summary);
     note.updatedAt = Date.now();
     if (isNew) state.notes.unshift(note); else { /* keep position */ }
     currentNoteId = note.id;
@@ -809,8 +881,9 @@
     $('#noteTitle').value = note.title;
     $('#deleteNoteBtn').hidden = false;
     saveState();
-    renderSummaryPanel(note.summary, note);
+    renderSummaryPanel(note.summary);
     renderNotesList();
+    renderRecentNotes();
     renderHomeStatsOnly();
     if (!opts.silent) toast('노트를 저장했어요');
     return true;
@@ -834,7 +907,23 @@
     }));
   }
 
-  /* ---- 로컬 요약 & 키워드 추출 ---- */
+  /* ---- 로컬 요약 정리 & 키워드 추출 (원문 문장만 사용) ---- */
+  const SUMMARY_HEAD_RE = /^##\s*요약\s*정리\s*$/m;
+  const BM_LINE_RE = /^\[(\d{2}:\d{2}:\d{2})\]\s*(?:📌|💡|❓|📚)?\s*(중요|논문\s*아이디어|질문|참고문헌)\s*[:：-]?\s*(.*)$/;
+  const BM_SCAN_SRC = '\\[(\\d{2}:\\d{2}:\\d{2})\\]\\s*(?:📌|💡|❓|📚)?\\s*(중요|논문\\s*아이디어|질문|참고문헌)\\s*[:：-]?\\s*([^\\n]*)';
+  const BM_ORDER = [['important', '중요'], ['idea', '논문 아이디어'], ['question', '질문'], ['ref', '참고문헌']];
+  const KEY_EMPHASIS = ['중요', '핵심', '시험', '반드시', '유의', '정리하면', '정의', '차이', '목적', '원리', '효과', '기억'];
+  const KEY_MEMO_RE = /(?:이란|란)\s/;
+  const ACTION_WEAK_WORDS = ['확인', '참고', 'PICO'];
+  const ACTION_WEAK_RE = /(?:할\s*것|할것|하기|할\s*일|해야|하세요|하십시오|해\s*주|해주|해\s*놓|해놓|필요|바람|요망|정리|작성|예정|계획|(?:확인|참고|PICO)\s*[.!?]?$)/;
+  function isTaskSentence(t) {
+    const s = String(t || '');
+    if (D.ACTION_WORDS.some(w => s.includes(w))) return true;
+    return ACTION_WEAK_WORDS.some(w => s.includes(w)) && ACTION_WEAK_RE.test(s);
+  }
+  const SUMMARY_STOPWORDS = new Set(['그리고', '그러나', '하지만', '또는', '때문', '때문에', '위해', '위한', '대한', '있는', '있다', '있으며', '있고', '한다', '하였다', '하며', '이다', '아니다', '이런', '그런', '저런', '매우', '정말', '다른', '같은', '통해', '따라', '경우', '것', '수', '등', '및', '더', '잘', '많이', '가장', '이후', '이전', '때', '중', '하고', '해서', '하면', '하는', '되는', '된', '라는', '이것', '저것', '그것', '우리', '여러', '각', '다시', '먼저', '다음', '예시', '수업', '교수님', '오늘', '이번', '내용', '부분', '관련', '대해', '통한', '있는지', '없는', '갖는', '따른']);
+  const SUMMARY_PARTICLE_RE = /(에서는|에서도|으로서|으로는|에게는|에게도|한테서|부터는|까지는|보다는|이라고|이라는|이라도|에서|에게|한테|부터|까지|보다|처럼|같이|으로|로써|의해|은|는|이|가|을|를|의|에|와|과|도|만|로|야|여|란)$/;
+
   function countMatches(text, pattern) {
     const re = new RegExp(pattern, 'gi');
     let c = 0, m;
@@ -842,12 +931,155 @@
     return c;
   }
 
-  function extractSummary(body) {
+  function clipText(s, max) {
+    s = String(s || '').trim();
+    if (s.length <= max) return s;
+    return s.slice(0, max - 1).replace(/\s+\S*$/, '') + '…';
+  }
+
+  function findSummaryBlock(body) {
     const text = String(body || '');
-    const out = { keywords: [], stats: [], actions: [], line: '' };
+    const m = SUMMARY_HEAD_RE.exec(text);
+    if (!m) return null;
+    const start = m.index;
+    const rest = text.slice(start);
+    const sep = /\n---[ \t]*(?=\n|$)/.exec(rest);
+    const end = sep ? start + sep.index + sep[0].length : text.length;
+    return { start: start, end: end };
+  }
+  function stripSummaryBlock(body) {
+    const text = String(body || '');
+    const blk = findSummaryBlock(text);
+    if (!blk) return text;
+    return (text.slice(0, blk.start) + text.slice(blk.end)).replace(/^\n+/, '');
+  }
+  function replaceOrPrependSummary(body, block) {
+    const text = String(body || '');
+    const blk = findSummaryBlock(text);
+    if (blk) return (text.slice(0, blk.start) + block + text.slice(blk.end)).replace(/^\n+/, '');
+    const t = text.replace(/^\n+/, '');
+    return block + (t ? '\n\n' + t : '');
+  }
+
+  function bmKeyOf(label) {
+    const l = String(label || '').replace(/\s+/g, '');
+    if (l === '중요') return 'important';
+    if (l === '논문아이디어') return 'idea';
+    if (l === '질문') return 'question';
+    if (l === '참고문헌') return 'ref';
+    return null;
+  }
+  function extractBookmarks(text) {
+    const out = { important: [], idea: [], question: [], ref: [] };
+    const re = new RegExp(BM_SCAN_SRC, 'g');
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const key = bmKeyOf(m[2]);
+      if (key) out[key].push({ time: m[1], text: String(m[3] || '').trim() });
+      if (m.index === re.lastIndex) re.lastIndex++;
+    }
+    return out;
+  }
+
+  function normalizeStat(v) {
+    return String(v || '').replace(/\s+/g, ' ')
+      .replace(/\s*([<>=≤≥])\s*/g, '$1')
+      .replace(/\s+%/g, '%')
+      .replace(/^(HbA1c)(?:은|는|이|가|의)\s*/, '$1 ')
+      .trim();
+  }
+
+  function tokenizeKo(s) {
+    const raw = String(s || '').match(/[가-힣]{2,}|[A-Za-z][A-Za-z0-9+\-]{1,}/g) || [];
+    const out = [];
+    raw.forEach(w => {
+      let t = w;
+      if (/^[가-힣]+$/.test(t)) {
+        const n = t.replace(SUMMARY_PARTICLE_RE, '');
+        if (n.length >= 2) t = n;
+      }
+      t = t.toLowerCase();
+      if (t.length >= 2 && !SUMMARY_STOPWORDS.has(t)) out.push(t);
+    });
+    return out;
+  }
+
+  function splitNoteSentences(text) {
+    const out = [];
+    const lines = String(text || '').split(/\r?\n/);
+    let afterBookmark = false;
+    lines.forEach(rawLine => {
+      const line = rawLine.replace(/^[\s•·\-–]+/, '').trim();
+      if (!line) { afterBookmark = false; return; }
+      const bm = BM_LINE_RE.exec(line);
+      if (bm) {
+        const content = String(bm[3] || '').trim();
+        if (content) out.push({ text: content, afterBookmark: false, bookmarkContent: true });
+        afterBookmark = true;
+        return;
+      }
+      if (/^#{1,6}\s/.test(line)) { afterBookmark = false; return; }
+      const pieces = line.split(/(?<=[.!?。])\s+/);
+      pieces.forEach((p, i) => {
+        const s = p.trim();
+        if (!s) return;
+        out.push({ text: s, afterBookmark: i === 0 ? afterBookmark : false, bookmarkContent: false });
+      });
+      afterBookmark = false;
+    });
+    return out;
+  }
+
+  function pickKeySentences(cands, bookmarks) {
+    if (!cands.length) return [];
+    const bmTexts = [];
+    if (bookmarks) Object.keys(bookmarks).forEach(k => (bookmarks[k] || []).forEach(it => {
+      const t = String(it.text || '').trim();
+      if (t.length >= 4) bmTexts.push(t);
+    }));
+    const tokLists = cands.map(c => tokenizeKo(c.text));
+    const tf = {};
+    tokLists.forEach(toks => toks.forEach(t => { tf[t] = (tf[t] || 0) + 1; }));
+    const scored = cands.map((c, idx) => {
+      let score = 0;
+      const unique = Array.from(new Set(tokLists[idx]));
+      let tfScore = 0;
+      unique.forEach(t => { tfScore += Math.min(tf[t] || 0, 5); });
+      score += Math.min(tfScore * 0.18, 4);
+      let kwHits = 0;
+      D.KEYWORD_DICT.forEach(([term, pat]) => {
+        if (kwHits >= 4) return;
+        try { if (new RegExp(pat, 'i').test(c.text)) { kwHits++; score += 1.5; } } catch (e) {}
+      });
+      KEY_EMPHASIS.forEach(w => { if (c.text.includes(w)) score += 1.2; });
+      if (KEY_MEMO_RE.test(c.text)) score += 1.2;
+      if (c.afterBookmark) score += 4;
+      if (bmTexts.some(t => c.text.includes(t) || t.includes(c.text))) score += 4;
+      if (isTaskSentence(c.text)) score -= 2;
+      return { idx: idx, text: c.text, score: score };
+    });
+    const N = Math.min(4, cands.length);
+    const chosen = scored.slice().sort((a, b) => b.score - a.score || a.idx - b.idx).slice(0, N);
+    chosen.sort((a, b) => a.idx - b.idx);
+    return chosen.map(c => clipText(c.text, 200));
+  }
+
+  function extractSummary(body, prev) {
+    const text = stripSummaryBlock(body);
+    const out = { keywords: [], stats: [], actions: [], tasks: [], bookmarks: { important: [], idea: [], question: [], ref: [] }, keySentences: [], line: '' };
     if (!text.trim()) return out;
 
-    // 키워드
+    // 1) 북마크
+    out.bookmarks = extractBookmarks(text);
+
+    // 2) 핵심 요약 문장 3~4개 (원래 순서대로)
+    const sentObjs = splitNoteSentences(text);
+    const cands = sentObjs.filter(s => !s.bookmarkContent && s.text.length >= 8 && s.text.length <= 260);
+    if (!cands.length) sentObjs.filter(s => !s.bookmarkContent && s.text.length >= 2).forEach(s => cands.push(s));
+    out.keySentences = pickKeySentences(cands, out.bookmarks);
+    out.line = out.keySentences.length ? clipText(out.keySentences[0], 130) : '';
+
+    // 3) 주요 개념 (내분비·간호연구 용어)
     const counts = [];
     D.KEYWORD_DICT.forEach(([term, pat]) => {
       const c = countMatches(text, pat);
@@ -856,54 +1088,116 @@
     counts.sort((a, b) => b.count - a.count || a.term.localeCompare(b.term, 'ko'));
     out.keywords = counts.slice(0, 10);
 
-    // 통계·수치
+    // 4) 통계·수치
     const statRe = new RegExp(D.STAT_PATTERN, 'gi');
     const stats = [];
     let m;
     while ((m = statRe.exec(text)) !== null) {
-      const v = m[0].replace(/\s+/g, ' ').trim();
+      const v = normalizeStat(m[0]);
       if (v && !stats.some(s => s.toLowerCase() === v.toLowerCase())) stats.push(v);
       if (stats.length >= 12) break;
+      if (m.index === statRe.lastIndex) statRe.lastIndex++;
     }
     out.stats = stats;
 
-    // 과제·일정 문장
-    const sentences = text.split(/\n+|(?<=[.!?。])\s+/).map(s => s.replace(/^[\s•·\-–]+/, '').trim()).filter(Boolean);
-    const actions = [];
-    sentences.forEach(s => {
-      if (s.length < 5 || s.length > 180) return;
-      if (D.ACTION_WORDS.some(w => s.includes(w))) {
-        if (!actions.includes(s)) actions.push(s);
+    // 5) 과제·마감·확인할 일 (이전 체크 상태 유지)
+    const prevDone = {};
+    if (prev) {
+      if (Array.isArray(prev.tasks)) prev.tasks.forEach(t => {
+        if (t && typeof t === 'object') prevDone[String(t.text || '').trim()] = !!t.done;
+        else prevDone[String(t || '').trim()] = false;
+      });
+      else if (Array.isArray(prev.actions)) prev.actions.forEach(a => { prevDone[String(a).trim()] = false; });
+    }
+    const tasks = [];
+    sentObjs.forEach(s => {
+      const t = s.text.trim();
+      if (t.length < 5 || t.length > 200) return;
+      if (isTaskSentence(t)) {
+        if (!tasks.some(x => x.text === t)) tasks.push({ text: t, done: !!prevDone[t] });
       }
     });
-    out.actions = actions.slice(0, 6);
-
-    // 한줄 요약: 첫 실질 문장
-    const first = sentences.find(s => s.length >= 12 && !/^\[.*\]$/.test(s)) || sentences[0] || '';
-    out.line = first ? (first.length > 130 ? first.slice(0, 130) + '…' : first) : '';
-    if (out.keywords.length) {
-      out.line = (out.line ? out.line + '  ' : '') + '· 핵심: ' + out.keywords.slice(0, 4).map(k => k.term).join(', ');
-    }
+    out.tasks = tasks.slice(0, 8);
+    out.actions = out.tasks.map(t => t.text);
     return out;
+  }
+
+  function summaryOf(n) {
+    if (!n) return null;
+    if (n.summary && Array.isArray(n.summary.keySentences)) return n.summary;
+    return extractSummary(n.body || '', n.summary || null);
+  }
+
+  function summaryToMarkdown(sum) {
+    const s = sum || {};
+    const lines = ['## 요약 정리', '', '### 핵심 요약'];
+    const core = s.keySentences || [];
+    if (core.length) core.forEach(t => lines.push('- ' + t));
+    else lines.push('- 정리된 핵심 문장이 없어요.');
+
+    lines.push('', '### 북마크 포인트');
+    const bms = s.bookmarks || {};
+    let bmCount = 0;
+    BM_ORDER.forEach(([key, label]) => {
+      (bms[key] || []).forEach(it => {
+        bmCount++;
+        lines.push(`- [${label}] [${it.time}]${it.text ? ' ' + it.text : ''}`);
+      });
+    });
+    if (!bmCount) lines.push('- 기록된 북마크가 없어요.');
+
+    lines.push('', '### 주요 개념 · 수치');
+    const kws = (s.keywords || []).map(k => k.term || k);
+    const kwSet = new Set(kws.map(k => String(k).toLowerCase()));
+    const stats = (s.stats || []).filter(st => !kwSet.has(String(st).toLowerCase()));
+    if (kws.length) lines.push('- 개념: ' + kws.join(', '));
+    if (stats.length) lines.push('- 수치: ' + stats.join(', '));
+    if (!kws.length && !stats.length) lines.push('- 뽑을 개념·수치가 없어요.');
+
+    lines.push('', '### 과제 · 마감 · 확인할 일');
+    const tasks = (s.tasks && s.tasks.length) ? s.tasks : (s.actions || []).map(t => ({ text: String(t), done: false }));
+    if (tasks.length) tasks.forEach(t => lines.push(`- [${t.done ? 'x' : ' '}] ${t.text}`));
+    else lines.push('- 과제·확인할 일 문장이 없어요.');
+    return lines.join('\n');
+  }
+  function summaryBlockText(sum) { return summaryToMarkdown(sum) + '\n\n---'; }
+
+  function buildSummaryAiPrompt() {
+    const title = $('#noteTitle').value.trim() || '수업 노트';
+    const course = $('#noteCourse').value || '';
+    const date = $('#noteDate').value || '';
+    let raw = stripSummaryBlock($('#noteBody').value).trim();
+    if (raw.length > 6000) raw = raw.slice(0, 6000) + '\n(이하 생략)';
+    return '당신은 간호학 대학원 수업 노트를 정리해 주는 조교입니다. 아래 수업 노트 원문만 근거로 실제 간호학 대학원 강의노트 문체로 정리해 주세요.\n' +
+      '문체는 간결하고 담백한 학술 문체로, 과장된 표현이나 이모지는 쓰지 마세요.\n\n' +
+      '1) 핵심 정리: 수업의 주요 내용을 3~4개 불릿으로. 원문 문장을 다듬되 의미를 바꾸지 말 것.\n' +
+      '2) 주요 개념·수치: 핵심 용어와 통계 수치를 원문 표기 그대로 정리.\n' +
+      '3) 질문·논문 아이디어: 토론할 질문과 연구 아이디어를 원문에 근거해 2~3개.\n' +
+      '4) 과제·마감·확인할 일: 할 일과 기한을 체크박스(- [ ]) 리스트로.\n\n' +
+      '※ 원문에 없는 내용은 절대 지어내지 말고, 원문에 근거가 없으면 "원문에 없음"이라고 적어 주세요.\n\n' +
+      `[수업 정보]\n과목: ${course || '(없음)'}\n제목: ${title}\n날짜: ${date || '(없음)'}\n\n` +
+      `[수업 노트 원문]\n${raw || '(본문 없음)'}`;
   }
 
   /* ---- 내보내기 / 불러오기 ---- */
   function noteToMarkdown(note) {
-    const s = note.summary || extractSummary(note.body);
+    const rawBody = stripSummaryBlock(note.body).trim();
+    const s = (note.summary && Array.isArray(note.summary.keySentences)) ? note.summary : extractSummary(rawBody, note.summary || null);
     let md = `# ${note.title || '수업 노트'}\n\n- 과목: ${note.course || ''}\n- 날짜: ${note.date || ''}\n`;
     if (note.durationSec) md += `- 녹음: ${fmtClock(note.durationSec)}\n`;
-    md += `\n${note.body || ''}\n`;
-    if (s.keywords.length) md += `\n## 핵심 키워드\n${s.keywords.map(k => '- ' + k.term).join('\n')}\n`;
-    if (s.stats.length) md += `\n## 통계·수치\n${s.stats.map(x => '- ' + x).join('\n')}\n`;
-    if (s.actions.length) md += `\n## 과제·일정\n${s.actions.map(x => '- ' + x).join('\n')}\n`;
+    md += '\n' + summaryToMarkdown(s) + '\n';
+    if (rawBody) md += '\n## 수업 노트 원문\n\n' + rawBody + '\n';
     return md;
   }
   function noteToDocHtml(note) {
     const md = noteToMarkdown(note);
     const htmlBody = md.split('\n').map(line => {
       if (line.startsWith('# ')) return '<h1>' + esc(line.slice(2)) + '</h1>';
+      if (line.startsWith('### ')) return '<h3>' + esc(line.slice(4)) + '</h3>';
       if (line.startsWith('## ')) return '<h2>' + esc(line.slice(3)) + '</h2>';
+      if (/^- \[( |x|X)\] /.test(line)) return '<p style="margin:2px 0">' + (line[3].toLowerCase() === 'x' ? '☑ ' : '☐ ') + esc(line.slice(6)) + '</p>';
       if (line.startsWith('- ')) return '<p style="margin:2px 0">• ' + esc(line.slice(2)) + '</p>';
+      if (line.trim() === '---') return '<hr>';
       return line.trim() ? '<p>' + esc(line) + '</p>' : '<p>&nbsp;</p>';
     }).join('\n');
     return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(note.title)}</title></head><body style="font-family:'Malgun Gothic',sans-serif;font-size:11pt;line-height:1.7">${htmlBody}</body></html>`;
@@ -912,13 +1206,38 @@
 
   $('#saveNoteBtn').addEventListener('click', () => saveNote({}));
   $('#summarizeBtn').addEventListener('click', () => {
-    const sum = extractSummary($('#noteBody').value);
+    const body = $('#noteBody').value;
+    if (!stripSummaryBlock(body).trim()) { toast('노트 본문을 먼저 입력해 주세요.'); return; }
+    const sum = extractSummary(body, currentSummary);
+    currentSummary = sum;
     renderSummaryPanel(sum);
     if (currentNoteId) {
       const n = state.notes.find(x => x.id === currentNoteId);
-      if (n) { n.summary = sum; n.updatedAt = Date.now(); saveState(); renderNotesList(); }
+      if (n) { n.summary = sum; n.updatedAt = Date.now(); saveState(); renderNotesList(); renderRecentNotes(); }
     }
-    toast('요약과 키워드를 뽑았어요');
+    toast('주요 내용을 요약 정리했어요');
+  });
+  $('#sumCopyBtn').addEventListener('click', async () => {
+    const sum = extractSummary($('#noteBody').value, currentSummary);
+    const ok = await copyText(summaryToMarkdown(sum));
+    toast(ok ? '요약 정리를 복사했어요' : '복사하지 못했어요');
+  });
+  $('#sumInsertBtn').addEventListener('click', () => {
+    const ta = $('#noteBody');
+    const body = ta.value;
+    if (!stripSummaryBlock(body).trim()) { toast('노트 본문을 먼저 입력해 주세요.'); return; }
+    const sum = extractSummary(body, currentSummary);
+    currentSummary = sum;
+    renderSummaryPanel(sum);
+    ta.value = replaceOrPrependSummary(body, summaryBlockText(sum));
+    updateBodyCount();
+    const ok = saveNote({ silent: true });
+    if (ok) toast('문서 맨 위에 요약 정리를 넣었어요');
+  });
+  $('#sumPromptBtn').addEventListener('click', async () => {
+    if (!stripSummaryBlock($('#noteBody').value).trim()) { toast('노트 본문을 먼저 입력해 주세요.'); return; }
+    const ok = await copyText(buildSummaryAiPrompt());
+    toast(ok ? '외부 AI로 더 다듬기 프롬프트를 복사했어요' : '복사하지 못했어요');
   });
   $('#noteBody').addEventListener('input', updateBodyCount);
   $('#newNoteBtn').addEventListener('click', () => { newNoteContext(false); toast('새 노트를 준비했어요'); });
@@ -937,21 +1256,23 @@
   });
   $('#printNoteBtn').addEventListener('click', () => {
     const note = collectNoteDraft();
-    let html = `<h1>${esc(note.title)}</h1><div class="meta">${esc(note.course)} · ${esc(note.date)}${note.durationSec ? ' · 녹음 ' + fmtClock(note.durationSec) : ''}</div><pre>${esc(note.body)}</pre>`;
-    const s = note.summary || extractSummary(note.body);
-    if (s.keywords.length) html += `<div class="meta" style="margin-top:16px">핵심 키워드: ${esc(s.keywords.map(k => k.term).join(', '))}</div>`;
-    if (s.actions.length) html += `<div class="meta">과제·일정:<br>${s.actions.map(a => '• ' + esc(a)).join('<br>')}</div>`;
+    const rawBody = stripSummaryBlock(note.body);
+    let html = `<h1>${esc(note.title)}</h1><div class="meta">${esc(note.course)} · ${esc(note.date)}${note.durationSec ? ' · 녹음 ' + fmtClock(note.durationSec) : ''}</div><pre>${esc(rawBody)}</pre>`;
+    const s = note.summary || extractSummary(rawBody);
+    if (s.keywords.length) html += `<div class="meta" style="margin-top:16px">핵심 키워드: ${esc(s.keywords.map(k => k.term || k).join(', '))}</div>`;
+    if (s.tasks && s.tasks.length) html += `<div class="meta">과제·확인할 일:<br>${s.tasks.map(t => (t.done ? '☑ ' : '☐ ') + esc(t.text)).join('<br>')}</div>`;
     $('#printArea').innerHTML = html;
     window.print();
   });
   function collectNoteDraft() {
+    const body = $('#noteBody').value;
     return {
       title: $('#noteTitle').value.trim() || '수업 노트',
       course: $('#noteCourse').value,
       date: $('#noteDate').value,
-      body: $('#noteBody').value,
+      body: body,
       durationSec: working.durationSec || 0,
-      summary: extractSummary($('#noteBody').value)
+      summary: extractSummary(body, currentSummary)
     };
   }
   $('#deleteNoteBtn').addEventListener('click', async () => {
