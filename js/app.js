@@ -1516,12 +1516,14 @@
   }
   function ensureWizard(p) {
     if (!p.wizard || typeof p.wizard !== 'object') p.wizard = blankWizard();
-    else p.wizard = Object.assign(blankWizard(), p.wizard);
-    if (!Array.isArray(p.wizard.collect)) p.wizard.collect = [];
-    if (!Array.isArray(p.wizard.stats)) p.wizard.stats = [];
-    if (!Array.isArray(p.wizard.lit)) p.wizard.lit = [];
-    if (!Array.isArray(p.wizard.limitation)) p.wizard.limitation = [];
-    return p.wizard;
+    const w = p.wizard;
+    const b = blankWizard();
+    Object.keys(b).forEach(k => { if (w[k] === undefined || w[k] === null) w[k] = b[k]; });
+    ['collect', 'stats', 'lit', 'limitation'].forEach(k => { if (!Array.isArray(w[k])) w[k] = []; });
+    if (typeof w.step !== 'number' || w.step < 1 || w.step > 5) w.step = 1;
+    if (typeof w.design !== 'string' || !w.design) w.design = WIZ_DESIGNS[0];
+    if (typeof w.irb !== 'string' || !w.irb) w.irb = 'planned';
+    return w;
   }
   function applyResearchMode() {
     const easy = state.settings.researchMode === 'easy';
