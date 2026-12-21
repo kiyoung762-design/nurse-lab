@@ -1,7 +1,8 @@
 /* 널스랩 NurseLab — Service Worker (오프라인 셸) */
 const CACHE = 'nurselab-v5';
+const V = '?v=2';
 const ASSETS = [
-  './', './index.html', './css/style.css', './js/data.js', './js/db.js', './js/api.js', './js/app.js',
+  './', './index.html', './css/style.css' + V, './js/data.js' + V, './js/db.js' + V, './js/api.js' + V, './js/app.js' + V,
   './manifest.json', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/favicon-32.png'
 ];
 
