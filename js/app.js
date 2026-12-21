@@ -92,6 +92,7 @@
   let currentAudioUrl = null;
   let lastResults = [];
   let lastQuery = '';
+  let searchSeq = 0;
   let currentProjectId = null;
   let currentChapter = 'intro';
   let currentPrompts = [];
@@ -101,7 +102,7 @@
   function baseState() {
     return {
       version: 1,
-      settings: { theme: 'light', semesterStart: '2026-09-01', samplesDone: false },
+      settings: { theme: 'light', semesterStart: '2026-09-01', samplesDone: false, researchMode: 'edit' },
       courses: D.DEFAULT_COURSES.slice(),
       notes: [],
       papers: [],
@@ -1076,6 +1077,7 @@
     const q = (rawQuery == null ? $('#searchInput').value : rawQuery).trim();
     if (!q) { toast('검색어를 입력해 주세요'); $('#searchInput').focus(); return; }
     lastQuery = q;
+    const seq = ++searchSeq;
     const eng = toEnglishQuery(q);
     const opts = { source: searchSource, fromYear: fromYearOf($('#yearFilter').value), sort: $('#sortFilter').value, perSource: searchSource === 'all' ? 12 : 15 };
 
@@ -1089,10 +1091,12 @@
     try {
       res = await API.search(eng, opts);
     } catch (e) {
+      if (seq !== searchSeq) return;
       status.innerHTML = '<span style="color:var(--danger)">검색 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.</span>';
       resultsBox.innerHTML = '';
       return;
     }
+    if (seq !== searchSeq) return;
     lastResults = res.items;
     renderSearchResults(res);
   }
@@ -1123,6 +1127,41 @@
       const ok = await copyText(API.apaReference(p));
       toast(ok ? 'APA 7판 형식으로 복사했어요' : '복사하지 못했어요');
     }));
+    $$('[data-act="key"]', box).forEach(b => b.addEventListener('click', () => toggleKey(b.closest('.result-card'), b)));
+    $$('[data-act="copy-key"]', box).forEach(b => b.addEventListener('click', async () => {
+      const card = b.closest('.result-card');
+      const p = lastResults[Number(card.dataset.idx)];
+      if (!p) return;
+      const ok = await copyText(NLKeys.keyCopyText(p, NLKeys.extract(p.abstract)));
+      toast(ok ? '핵심 요약을 복사했어요' : '복사하지 못했어요');
+    }));
+    $$('[data-act="copy-ai"]', box).forEach(b => b.addEventListener('click', async () => {
+      const card = b.closest('.result-card');
+      const p = lastResults[Number(card.dataset.idx)];
+      if (!p) return;
+      const ok = await copyText(NLKeys.aiPromptText(p));
+      toast(ok ? '한국어로 쉽게 풀기 프롬프트를 복사했어요' : '복사하지 못했어요');
+    }));
+  }
+
+  function toggleKey(cardEl, btn) {
+    if (!cardEl) return;
+    const sum = cardEl.querySelector('.key-summary');
+    const prev = cardEl.querySelector('.key-preview');
+    if (!sum) return;
+    const open = sum.hidden;
+    sum.hidden = !open;
+    if (prev) prev.hidden = open;
+    if (btn) btn.textContent = open ? '핵심 접기' : '핵심 보기';
+  }
+
+  function keyBlockHtml(abstract) {
+    const text = String(abstract || '').trim();
+    if (!text) return '<div class="key-none">초록 미제공 — 원문/DOI에서 확인</div>';
+    const kp = NLKeys.extract(text);
+    if (!kp.parts.length) return `<div class="key-preview">${esc(text.slice(0, 200))}…</div>`;
+    return `<div class="key-preview">${kp.parts[0].icon} ${esc(kp.preview)}</div>
+      <div class="key-summary" hidden>${NLKeys.summaryHtml(kp)}</div>`;
   }
 
   function resultCardHtml(p, i) {
@@ -1135,14 +1174,17 @@
     if (p.oaUrl) links.push(`<a href="${esc(p.oaUrl)}" target="_blank" rel="noopener noreferrer">OA PDF ↗</a>`);
     if (p.links && p.links.openalex) links.push(`<a href="${esc(p.links.openalex)}" target="_blank" rel="noopener noreferrer">OpenAlex ↗</a>`);
     const citeTxt = (typeof p.citations === 'number') ? `<span class="cites">인용 ${fmtNum(p.citations)}회</span>` : '';
-    return `<article class="result-card" data-pid="${esc(p.id)}">
+    const kp = p.abstract ? NLKeys.extract(p.abstract) : null;
+    return `<article class="result-card" data-pid="${esc(p.id)}" data-idx="${i}">
       <div class="result-title">${esc(p.title)}</div>
       <div class="result-meta"><span class="src">${esc(p.source)}</span>${esc(authorTxt)} · <b>${esc(p.journal || '학술지 정보 없음')}</b>${p.year ? ' · ' + esc(p.year) : ''}${citeTxt ? ' · ' + citeTxt : ''}</div>
+      ${keyBlockHtml(p.abstract)}
       ${p.abstract ? `<div class="result-abstract" hidden>${esc(p.abstract)}</div>` : ''}
       <div class="result-links">${links.join('')}</div>
       <div class="result-actions">
         <button class="mini-btn${saved ? ' saved' : ''}" type="button" data-act="save" data-idx="${i}">${saved ? '★ 저장됨' : '★ 서재에 저장'}</button>
         <button class="mini-btn" type="button" data-act="apa" data-idx="${i}">APA 7판 복사</button>
+        ${kp && kp.parts.length ? `<button class="mini-btn" type="button" data-act="key">핵심 보기</button>` : ''}
         ${p.abstract ? `<button class="mini-btn" type="button" data-act="abstract">초록 보기</button>` : ''}
       </div>
     </article>`;
@@ -1201,6 +1243,8 @@
       $('#irbBar').style.width = '0%'; $('#thesisBar').style.width = '0%';
       $('#irbCount').textContent = '0 / 8'; $('#thesisCount').textContent = '0 / 10';
       $('#promptList').innerHTML = '';
+      applyResearchMode();
+      renderWizard();
       return;
     }
     if (!$('#projType').options.length || $('#projType').options.length !== D.RESEARCH_TYPES.length) {
@@ -1220,8 +1264,10 @@
     renderChaptersEditor();
     renderChecklist('irb', D.CHECKLIST_IRB, p);
     renderChecklist('thesis', D.CHECKLIST_THESIS, p);
-    $('#promptList').innerHTML = currentPrompts.length ? '' : '';
+    $('#promptList').innerHTML = '';
     currentPrompts = [];
+    applyResearchMode();
+    renderWizard();
   }
 
   function renderChapterTabs() {
@@ -1398,7 +1444,7 @@
       const abs = (pap.abstract || '').replace(/\s+/g, ' ').slice(0, 260);
       return `- ${API.apaReference(pap)}${abs ? '\n  초록 요약: ' + abs + (pap.abstract && pap.abstract.length > 260 ? '…' : '') : ''}`;
     }).join('\n') || '- (저장된 논문 없음)';
-    const common = `[연구 개요]\n제목: ${p.title || '(미작성)'}\n연구 유형: ${p.type || ''}\nPICO:\n${picoTxt}\n연구 목적: ${p.purpose || '(미작성)'}\n연구 가설: ${p.hypothesis || '(미작성)'}\n지도교수 피드백: ${p.advisor || '(없음)'}\n\n[최근 수업 노트 핵심]\n${noteBrief}\n\n[저장한 논문 목록]\n${papersBrief}`;
+    const common = `[연구 개요]\n제목: ${p.title || '(미작성)'}\n연구 유형: ${p.type || ''}\nPICO:\n${picoTxt}\n연구 목적: ${p.purpose || '(미작성)'}\n연구 가설: ${p.hypothesis || '(미작성)'}\n지도교수 피드백: ${p.advisor || '(없음)'}\n\n[최근 수업 노트 핵심]\n${noteBrief}\n\n[저장한 논문 목록]\n${papersBrief}\n\n[문체 규칙]\n${STYLE_RULE}`;
 
     return [
       {
@@ -1449,6 +1495,360 @@
   });
 
   /* =========================================================
+   * 내 연구 — 쉽게 쓰기 마법사 (5단계)
+   * ========================================================= */
+  const WIZ_DESIGNS = ['서술적 조사연구', '유사실험연구', '질적연구', '체계적 문헌고찰'];
+  const WIZ_COLLECT = ['설문지', 'EMR/의무기록', '심층면담', '문헌검색'];
+  const WIZ_STATS = ['기술통계', 't-test/ANOVA', '상관분석', '회귀분석', 'SPSS', 'R'];
+  const WIZ_IRB = [{ k: 'approved', label: 'IRB 승인 완료' }, { k: 'reviewing', label: 'IRB 심의 중' }, { k: 'planned', label: 'IRB 심의 예정' }];
+  const WIZ_LIMITS = ['단일기관', '편의표집', '횡단적 설계'];
+  const WIZ_STEPS = [
+    { n: 1, name: '주제·설계' }, { n: 2, name: '서론 뼈대' }, { n: 3, name: '연구방법' }, { n: 4, name: '문헌고찰' }, { n: 5, name: '결과·결론' }
+  ];
+  const STYLE_RULE = '실제 간호학 석사학위논문 문체로 담백하고 간결하게 쓴다. "결론적으로", "요약하자면", "다양한 측면에서", "중요한 역할을 한다", "혁신적인", "시너지", "주목할 만하다" 같은 상투적 표현과 과장된 수식어, 반복되는 연결어를 쓰지 않는다. 내가 준 내용에 없는 수치나 인용은 지어내지 말고 "[확인 필요]"로 표시한다.';
+
+  function blankWizard() {
+    return {
+      step: 1, design: WIZ_DESIGNS[0], background: '', gap: '', purpose: '', criteria: '', sampleN: '',
+      collect: [], tools: '', stats: [], irb: 'planned', lit: [], resultNote: '', implication: '', limitation: [],
+      assembled: false, assembledAt: 0
+    };
+  }
+  function ensureWizard(p) {
+    if (!p.wizard || typeof p.wizard !== 'object') p.wizard = blankWizard();
+    else p.wizard = Object.assign(blankWizard(), p.wizard);
+    if (!Array.isArray(p.wizard.collect)) p.wizard.collect = [];
+    if (!Array.isArray(p.wizard.stats)) p.wizard.stats = [];
+    if (!Array.isArray(p.wizard.lit)) p.wizard.lit = [];
+    if (!Array.isArray(p.wizard.limitation)) p.wizard.limitation = [];
+    return p.wizard;
+  }
+  function applyResearchMode() {
+    const easy = state.settings.researchMode === 'easy';
+    $('#easyMode').hidden = !easy;
+    $('#editMode').hidden = easy;
+    $('#modeEasy').classList.toggle('on', easy);
+    $('#modeEdit').classList.toggle('on', !easy);
+  }
+  function setResearchMode(mode) {
+    saveChapter();
+    state.settings.researchMode = mode === 'easy' ? 'easy' : 'edit';
+    saveState();
+    renderResearch();
+  }
+  $('#modeEasy').addEventListener('click', () => setResearchMode('easy'));
+  $('#modeEdit').addEventListener('click', () => setResearchMode('edit'));
+
+  function renderChoiceChips(containerSel, items, isOn, onPick) {
+    const box = $(containerSel);
+    box.innerHTML = items.map((it, i) => {
+      const val = typeof it === 'string' ? it : it.k;
+      const label = typeof it === 'string' ? it : it.label;
+      return `<button class="chip${isOn(val) ? ' on' : ''}" type="button" data-ci="${i}">${esc(label)}</button>`;
+    }).join('');
+    $$('.chip', box).forEach(b => b.addEventListener('click', () => onPick(items[Number(b.dataset.ci)])));
+  }
+  function toggleArr(arr, v) { const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); }
+
+  function renderWizard() {
+    const p = currentProject();
+    const fIds = ['wizTitle', 'wizP', 'wizI', 'wizC', 'wizO', 'wizBackground', 'wizGap', 'wizPurpose', 'wizCriteria', 'wizSampleN', 'wizTools', 'wizResult', 'wizImplication'];
+    fIds.forEach(id => { $('#' + id).disabled = !p; });
+    $('#wizAssembleBtn').disabled = !p;
+    $('#wizCopyPromptBtn').disabled = !p;
+    if (!p) {
+      $('#wizSteps').innerHTML = '';
+      ['#wizDesignChips', '#wizCollectChips', '#wizStatsChips', '#wizIrbChips', '#wizLimitChips'].forEach(c => { $(c).innerHTML = ''; });
+      $('#wizLitList').innerHTML = '';
+      $('#wizIntroPreview').textContent = ''; $('#wizMethodPreview').textContent = ''; $('#wizRefPreview').textContent = ''; $('#wizResultPreview').textContent = '';
+      $('#wizAssembled').hidden = true;
+      return;
+    }
+    const w = ensureWizard(p);
+    if (!w.step || w.step < 1 || w.step > 5) w.step = 1;
+    $('#wizSteps').innerHTML = WIZ_STEPS.map(s => `<li><button class="wiz-step${s.n === w.step ? ' on' : ''}${s.n < w.step ? ' done' : ''}" type="button" data-step="${s.n}"><span class="bar"></span><span class="num">${s.n}단계</span><span class="lbl">${s.name}</span></button></li>`).join('');
+    $$('.wiz-step', $('#wizSteps')).forEach(b => b.addEventListener('click', () => { w.step = Number(b.dataset.step); saveState(); renderWizard(); }));
+    $('#wizStepLabel').textContent = w.step + ' / 5';
+    $$('.wiz-pane').forEach(pane => { pane.hidden = Number(pane.dataset.step) !== w.step; });
+    $('#wizPrev').disabled = w.step <= 1;
+    $('#wizNext').disabled = w.step >= 5;
+    $('#wizNext').textContent = w.step >= 5 ? '마지막 단계' : '다음';
+
+    $('#wizTitle').value = p.title || '';
+    p.pico = p.pico || { p: '', i: '', c: '', o: '' };
+    $('#wizP').value = p.pico.p || ''; $('#wizI').value = p.pico.i || ''; $('#wizC').value = p.pico.c || ''; $('#wizO').value = p.pico.o || '';
+    $('#wizBackground').value = w.background || ''; $('#wizGap').value = w.gap || ''; $('#wizPurpose').value = w.purpose || '';
+    $('#wizCriteria').value = w.criteria || ''; $('#wizSampleN').value = w.sampleN || ''; $('#wizTools').value = w.tools || '';
+    $('#wizResult').value = w.resultNote || ''; $('#wizImplication').value = w.implication || '';
+
+    renderChoiceChips('#wizDesignChips', WIZ_DESIGNS, v => v === w.design, v => { w.design = v; saveState(); renderWizard(); });
+    renderChoiceChips('#wizCollectChips', WIZ_COLLECT, v => w.collect.includes(v), v => { toggleArr(w.collect, v); saveState(); renderWizard(); });
+    renderChoiceChips('#wizStatsChips', WIZ_STATS, v => w.stats.includes(v), v => { toggleArr(w.stats, v); saveState(); renderWizard(); });
+    renderChoiceChips('#wizIrbChips', WIZ_IRB, v => v === w.irb, it => { w.irb = it.k; saveState(); renderWizard(); });
+    renderChoiceChips('#wizLimitChips', WIZ_LIMITS, v => w.limitation.includes(v), v => { toggleArr(w.limitation, v); saveState(); renderWizard(); });
+
+    renderWizLit(p, w);
+    updateWizPreviews(p, w);
+    $('#wizAssembled').hidden = !w.assembled;
+    if (w.assembled) $('#wizPreview').textContent = composeWizardDraft(p);
+  }
+
+  function renderWizLit(p, w) {
+    const box = $('#wizLitList');
+    if (!state.papers.length) {
+      box.innerHTML = '<p class="empty">서재에 저장한 논문이 없습니다. 논문검색 탭에서 논문을 저장한 뒤 다시 오세요.</p>';
+      return;
+    }
+    box.innerHTML = state.papers.map(pp => {
+      const on = w.lit.includes(pp.id);
+      const kp = NLKeys.extract(pp.abstract);
+      let core = '';
+      if (kp.parts.length) { const r = kp.parts.find(x => x.key === 'results') || kp.parts[0]; core = r.text; }
+      if (core.length > 170) core = core.slice(0, 170).replace(/\s+\S*$/, '') + '…';
+      return `<label class="wiz-lit-item${on ? ' on' : ''}"><input type="checkbox" data-lit="${esc(pp.id)}" ${on ? 'checked' : ''}>
+        <div class="wiz-lit-main">
+          <div class="wiz-lit-title">${esc(pp.title)}</div>
+          <div class="wiz-lit-meta">${esc(API.apaInText(pp))} · ${esc(pp.journal || '')}${pp.year ? ' · ' + esc(pp.year) : ''}</div>
+          <div class="wiz-lit-core">${esc(core || '초록 미제공 — 원문에서 확인')}</div>
+        </div></label>`;
+    }).join('');
+    $$('[data-lit]', box).forEach(cb => cb.addEventListener('change', () => {
+      const proj = currentProject(); if (!proj) return;
+      const ww = ensureWizard(proj);
+      const id = cb.dataset.lit;
+      if (cb.checked) { if (!ww.lit.includes(id)) ww.lit.push(id); } else ww.lit = ww.lit.filter(x => x !== id);
+      saveState(); renderWizard();
+    }));
+  }
+
+  function ensureDot(s) { s = String(s || '').trim(); if (!s) return ''; return /[.!?。]$/.test(s) ? s : s + '.'; }
+
+  // 받침 유무에 따른 조사 선택 (간단 규칙: 한글 음절의 종성 확인)
+  function hasBatchim(word) {
+    const s = String(word || '').trim();
+    if (!s) return false;
+    const c = s.charCodeAt(s.length - 1);
+    if (c < 0xAC00 || c > 0xD7A3) return false;
+    return (c - 0xAC00) % 28 !== 0;
+  }
+  function josa(word, pair) {
+    const w = String(word || '').trim();
+    const parts = pair.split('/');
+    let suf;
+    if (pair === '으로/로') {
+      const c = w ? w.charCodeAt(w.length - 1) : 0;
+      const jong = (c >= 0xAC00 && c <= 0xD7A3) ? (c - 0xAC00) % 28 : -1;
+      suf = (jong === 0 || jong === 8 || jong === -1) ? '로' : '으로';
+    } else {
+      suf = hasBatchim(w) ? parts[0] : parts[1];
+    }
+    return w + suf;
+  }
+
+  function wizPurposeSentence(p) {
+    const w = ensureWizard(p);
+    const P = (p.pico.p || '').trim() || '[대상자]';
+    const I = (p.pico.i || '').trim() || '[중재/요인]';
+    const O = (p.pico.o || '').trim() || '[결과변수]';
+    if (w.design === '유사실험연구') return `본 연구는 ${josa(P, '을/를')} 대상으로 ${I}의 효과를 검증하고자 시도되었다.`;
+    if (w.design === '질적연구') return `본 연구는 ${P}의 ${I} 경험을 탐색하고자 시도되었다.`;
+    if (w.design === '체계적 문헌고찰') return `본 연구는 ${josa(P, '을/를')} 대상으로 ${I}에 관한 선행연구를 체계적으로 고찰하고자 시행되었다.`;
+    return `본 연구는 ${josa(P, '을/를')} 대상으로 ${josa(I, '이/가')} ${O}에 미치는 영향을 파악하고자 시도되었다.`;
+  }
+
+  function buildIntro(p) {
+    const w = ensureWizard(p);
+    const bg = w.background.trim() || '[임상 배경] 이 주제가 임상에서 왜 중요한지 한 줄로 적어 주세요.';
+    const gap = w.gap.trim() || '[기존 연구의 한계] 선행연구가 다루지 못한 부분을 한 줄로 적어 주세요.';
+    const purpose = ensureDot(w.purpose.trim()) || wizPurposeSentence(p);
+    return [ensureDot(bg), ensureDot(gap), purpose].join('\n\n');
+  }
+
+  function buildMethod(p) {
+    const w = ensureWizard(p);
+    const crit = w.criteria.trim() || '[대상자 선정기준]';
+    const n = w.sampleN.trim() || '[표본수]';
+    const collect = w.collect.length ? w.collect.join(', ') : '[자료수집 방법]';
+    const tools = w.tools.trim() || "[도구명, 문항수, 신뢰도 — 예: Cronbach's α=.00]";
+    const analysis = w.stats.filter(s => s !== 'SPSS' && s !== 'R');
+    const soft = w.stats.filter(s => s === 'SPSS' || s === 'R');
+    const irb = w.irb === 'approved'
+      ? '본 연구는 [기관명] 생명윤리위원회(IRB)의 승인(승인번호: [승인번호]) 후 자료를 수집하였다.'
+      : w.irb === 'reviewing'
+        ? '본 연구는 [기관명] 생명윤리위원회(IRB)에 심의를 신청하였으며, 승인 후 자료를 수집할 예정이다.'
+        : '자료 수집 전 [기관명] 생명윤리위원회(IRB)의 승인을 받을 예정이다.';
+    const nTxt = /명\s*$/.test(n) ? n : n + '명';
+    return [
+      '연구 설계\n본 연구는 ' + w.design + '이다.',
+      '연구 대상\n연구 대상은 ' + ensureDot(crit) + ' 표본수는 ' + ensureDot(nTxt),
+      '자료수집\n자료는 ' + josa(collect, '을/를') + ' 통해 수집하였다. 측정 도구는 ' + josa(tools, '을/를') + ' 사용하였다.',
+      '자료분석\n수집된 자료는 ' + (soft.length ? soft.join('·') + ' 프로그램을 이용하여 ' : '') + josa(analysis.length ? analysis.join(', ') : '[통계 방법]', '으로/로') + ' 분석하였다. 유의수준은 .05로 설정하였다.',
+      '윤리적 고려\n' + irb
+    ].join('\n\n');
+  }
+
+  function selectedLitPapers(p) {
+    const w = ensureWizard(p);
+    return (w.lit || []).map(id => state.papers.find(x => x.id === id)).filter(Boolean);
+  }
+  function litReferences(p) {
+    return selectedLitPapers(p).slice().sort((a, b) => (a.apaAuthors || '').localeCompare(b.apaAuthors || '', 'ko')).map(API.apaReference);
+  }
+  function buildLit(p) {
+    const papers = selectedLitPapers(p);
+    if (!papers.length) return '[서재에 저장한 논문을 선택하거나, 문헌고찰 내용을 직접 입력하세요.]';
+    const lines = papers.map(pp => {
+      const kp = NLKeys.extract(pp.abstract);
+      let core = '';
+      if (kp.parts.length) { const r = kp.parts.find(x => x.key === 'results') || kp.parts[0]; core = r.text; }
+      if (core.length > 230) core = core.slice(0, 230).replace(/\s+\S*$/, '') + '…';
+      return '· ' + API.apaInText(pp) + ' ' + (core || '[핵심 내용 확인 필요]');
+    });
+    return '[아래 선행연구를 주제별로 묶어 서술하고, 각 연구의 제한점과 연구 공백을 정리하세요.]\n\n' + lines.join('\n\n');
+  }
+
+  function buildResult(p) {
+    const w = ensureWizard(p);
+    return w.resultNote.trim() || '[여기에 실제 수치 입력 — 변수별 평균(SD), t/F/χ² 값, p 값, 신뢰구간]';
+  }
+
+  function buildDiscussion(p) {
+    const w = ensureWizard(p);
+    const parts = [];
+    parts.push(wizPurposeSentence(p).replace('시도되었다', '시행되었다'));
+    if (w.resultNote.trim()) parts.push('주요 결과는 다음과 같다. ' + ensureDot(w.resultNote.trim()));
+    else parts.push('주요 결과\n[실제 분석 결과를 바탕으로 서술 — 가설의 채택 여부, 선행연구와의 일치·불일치]');
+    parts.push(w.implication.trim() || '[임상 시사점 및 제언 — 예: 외래 간호교육 시 저혈당 대처(15g 규칙)와 CGM 알람 설정을 함께 교육할 것을 제언한다.]');
+    if (w.limitation.length) parts.push('본 연구의 제한점은 ' + w.limitation.join(', ') + ' 등이다. 따라서 결과를 해석할 때 신중을 기해야 하며, 후속 연구에서는 이를 보완한 설계가 필요하다.');
+    else parts.push('본 연구의 제한점은 [제한점 — 예: 단일기관, 편의표집, 횡단적 설계]이다.');
+    return parts.join('\n\n');
+  }
+
+  function composeWizardDraft(p) {
+    const ch = p.chapters || {};
+    const refs = litReferences(p);
+    return [
+      'Ⅰ. 서론\n\n' + (ch.intro || '[서론 내용]'),
+      'Ⅱ. 문헌고찰\n\n' + (ch.lit || '[문헌고찰 내용]'),
+      'Ⅲ. 연구방법\n\n' + (ch.method || '[연구방법 내용]'),
+      'Ⅳ. 연구결과\n\n' + (ch.result || '[연구결과 내용]'),
+      'Ⅴ. 논의 및 결론\n\n' + (ch.discussion || '[논의 및 결론 내용]'),
+      '참고문헌\n\n' + (refs.length ? refs.join('\n\n') : '[서재에서 논문을 선택하면 APA 7판 참고문헌이 자동으로 정리됩니다.]')
+    ].join('\n\n');
+  }
+
+  function updateWizPreviews(p, w) {
+    const refs = litReferences(p);
+    $('#wizIntroPreview').textContent = 'Ⅰ. 서론\n\n' + buildIntro(p);
+    $('#wizMethodPreview').textContent = 'Ⅲ. 연구방법\n\n' + buildMethod(p);
+    $('#wizRefPreview').textContent = refs.length ? refs.join('\n\n') : '[서재에서 논문을 선택하면 APA 7판 참고문헌이 자동으로 정리됩니다.]';
+    $('#wizResultPreview').textContent = 'Ⅳ. 연구결과\n\n' + buildResult(p) + '\n\nⅤ. 논의 및 결론\n\n' + buildDiscussion(p);
+  }
+
+  function designToProjectType(design) {
+    if (design === '질적연구') return '질적연구';
+    if (design === '체계적 문헌고찰') return '체계적 문헌고찰/메타분석';
+    return '양적연구';
+  }
+
+  function buildPolishPrompt(p) {
+    return `당신은 간호학 석사학위논문 지도교수입니다. 아래 초안을 실제 간호학 석사학위논문 문체로 다듬어 주세요.\n\n[문체 규칙]\n- ${STYLE_RULE}\n- 각 장의 흐름(서론의 연구 필요성과 목적, 방법의 설계·대상·도구·분석, 결과의 수치 제시, 논의의 선행연구 비교)을 유지한다.\n- [ ] 안의 자리표시자는 내용을 지어내지 말고 그대로 두거나, 무엇을 채울지만 짚어 준다.\n\n[요청]\n1) 장별로 어색한 문장과 번역투를 고치고 연결을 매끄럽게 해 주세요.\n2) 각 장 끝에 지도교수 입장에서 보완할 점을 1~2줄로 적어 주세요.\n3) 참고문헌이 APA 7판에 맞는지 점검해 주세요.\n\n[초안]\n${composeWizardDraft(p)}`;
+  }
+
+  function wordDocFromText(text, title) {
+    const html = String(text || '').split('\n').map(l => {
+      if (/^[ⅠⅡⅢⅣⅤ]\.\s/.test(l) || l.trim() === '참고문헌') return '<h2>' + esc(l) + '</h2>';
+      return l.trim() ? '<p>' + esc(l) + '</p>' : '<p>&nbsp;</p>';
+    }).join('\n');
+    return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(title || 'NurseLab')}</title></head><body style="font-family:'Malgun Gothic',sans-serif;font-size:11pt;line-height:1.7">${html}</body></html>`;
+  }
+
+  function saveWizardField(apply) {
+    const p = currentProject(); if (!p) return;
+    const w = ensureWizard(p);
+    apply(p, w);
+    p.updatedAt = Date.now();
+    saveState();
+    updateWizPreviews(p, w);
+  }
+
+  ['wizTitle', 'wizP', 'wizI', 'wizC', 'wizO', 'wizBackground', 'wizGap', 'wizPurpose', 'wizCriteria', 'wizSampleN', 'wizTools', 'wizResult', 'wizImplication'].forEach(id => {
+    $('#' + id).addEventListener('input', () => {
+      const v = $('#' + id).value;
+      saveWizardField((p, w) => {
+        if (id === 'wizTitle') p.title = v;
+        else if (id === 'wizP') p.pico.p = v;
+        else if (id === 'wizI') p.pico.i = v;
+        else if (id === 'wizC') p.pico.c = v;
+        else if (id === 'wizO') p.pico.o = v;
+        else if (id === 'wizBackground') w.background = v;
+        else if (id === 'wizGap') w.gap = v;
+        else if (id === 'wizPurpose') w.purpose = v;
+        else if (id === 'wizCriteria') w.criteria = v;
+        else if (id === 'wizSampleN') w.sampleN = v;
+        else if (id === 'wizTools') w.tools = v;
+        else if (id === 'wizResult') w.resultNote = v;
+        else if (id === 'wizImplication') w.implication = v;
+      });
+      if (id === 'wizTitle') renderProjectSelect();
+      renderHomeStatsOnly();
+    });
+  });
+
+  $('#wizPrev').addEventListener('click', () => { const p = currentProject(); if (!p) return; const w = ensureWizard(p); w.step = Math.max(1, w.step - 1); saveState(); renderWizard(); });
+  $('#wizNext').addEventListener('click', () => { const p = currentProject(); if (!p) return; const w = ensureWizard(p); w.step = Math.min(5, w.step + 1); saveState(); renderWizard(); });
+
+  $('#wizAssembleBtn').addEventListener('click', () => {
+    const p = currentProject(); if (!p) return;
+    const w = ensureWizard(p);
+    p.chapters = p.chapters || {};
+    p.chapters.intro = buildIntro(p);
+    p.chapters.lit = buildLit(p);
+    p.chapters.method = buildMethod(p);
+    p.chapters.result = buildResult(p);
+    p.chapters.discussion = buildDiscussion(p);
+    p.type = designToProjectType(w.design);
+    p.wizard.assembled = true; p.wizard.assembledAt = Date.now(); p.updatedAt = Date.now();
+    saveState();
+    $('#wizAssembled').hidden = false;
+    $('#wizPreview').textContent = composeWizardDraft(p);
+    renderChapterTabs(); renderChaptersEditor(); renderHomeStatsOnly();
+    if ($('#projType').options.length) $('#projType').value = p.type;
+    toast('초안을 조립해 5장 에디터에 반영했어요');
+  });
+
+  $('#wizCopyAllBtn').addEventListener('click', async () => {
+    const p = currentProject(); if (!p) return;
+    const ok = await copyText(composeWizardDraft(p));
+    toast(ok ? '조립한 초안 전체를 복사했어요' : '복사하지 못했어요');
+  });
+  $('#wizDocBtn').addEventListener('click', () => {
+    const p = currentProject(); if (!p) return;
+    const text = composeWizardDraft(p);
+    downloadBlob(safeFileName(p.title) + '.doc', new Blob(['\ufeff' + wordDocFromText(text, p.title)], { type: 'application/msword;charset=utf-8' }));
+    toast('.doc 파일로 내려받았어요 (워드·한글에서 열림)');
+  });
+  $('#wizMdBtn').addEventListener('click', () => {
+    const p = currentProject(); if (!p) return;
+    const text = composeWizardDraft(p);
+    const md = '# ' + (p.title || '논문 초안') + '\n\n' + text.split('\n').map(l => (/^[ⅠⅡⅢⅣⅤ]\.\s/.test(l) || l.trim() === '참고문헌') ? '## ' + l : l).join('\n');
+    downloadBlob(safeFileName(p.title) + '.md', new Blob([md], { type: 'text/markdown;charset=utf-8' }));
+    toast('.md 파일로 내려받았어요');
+  });
+  $('#wizCopyPromptBtn').addEventListener('click', async () => {
+    const p = currentProject(); if (!p) return;
+    const ok = await copyText(buildPolishPrompt(p));
+    toast(ok ? '다듬기 프롬프트를 복사했어요 — ChatGPT·Claude·Gemini에 붙여 넣으세요' : '복사하지 못했어요');
+  });
+  $('#wizOpenEditBtn').addEventListener('click', () => {
+    state.settings.researchMode = 'edit';
+    saveState();
+    currentChapter = 'intro';
+    renderResearch();
+    window.scrollTo({ top: 0 });
+  });
+
+  /* =========================================================
    * 서재 · 백업
    * ========================================================= */
   function renderLibrary() {
@@ -1476,15 +1876,18 @@
     if (p.links && p.links.pubmed) links.push(`<a href="${esc(p.links.pubmed)}" target="_blank" rel="noopener noreferrer">PubMed ↗</a>`);
     if (p.oaUrl) links.push(`<a href="${esc(p.oaUrl)}" target="_blank" rel="noopener noreferrer">OA PDF ↗</a>`);
     const pico = p.pico || { p: '', i: '', c: '', o: '' };
+    const kp = p.abstract ? NLKeys.extract(p.abstract) : null;
     return `<article class="result-card lib-card" data-id="${esc(p.id)}">
       <div class="lib-top">
         <div class="result-title">${esc(p.title)}</div>
         <div class="stars">${stars}</div>
       </div>
       <div class="result-meta">${esc(authorTxt || '저자 정보 없음')} · <b>${esc(p.journal || '')}</b>${p.year ? ' · ' + esc(p.year) : ''}${typeof p.citations === 'number' ? ` · <span class="cites">인용 ${fmtNum(p.citations)}회</span>` : ''}</div>
+      ${keyBlockHtml(p.abstract)}
       <div class="lib-meta-row">
         <select data-status-sel="${esc(p.id)}" aria-label="읽기 상태">${statusSel}</select>
         <div class="result-links">${links.join('')}</div>
+        <button class="text-btn small" type="button" data-lib-key="${esc(p.id)}">핵심 보기</button>
         <button class="text-btn small" type="button" data-apa="${esc(p.id)}">APA 7판 복사</button>
         <button class="text-btn small danger-text" type="button" data-del="${esc(p.id)}">삭제</button>
       </div>
@@ -1518,6 +1921,19 @@
       const p = state.papers.find(x => x.id === b.dataset.apa); if (!p) return;
       const ok = await copyText(API.apaReference(p));
       toast(ok ? 'APA 7판 형식으로 복사했어요' : '복사하지 못했어요');
+    }));
+    $$('[data-lib-key]', box).forEach(b => b.addEventListener('click', () => toggleKey(b.closest('.lib-card'), b)));
+    $$('[data-act="copy-key"]', box).forEach(b => b.addEventListener('click', async () => {
+      const card = b.closest('.lib-card');
+      const p = state.papers.find(x => x.id === card.dataset.id); if (!p) return;
+      const ok = await copyText(NLKeys.keyCopyText(p, NLKeys.extract(p.abstract)));
+      toast(ok ? '핵심 요약을 복사했어요' : '복사하지 못했어요');
+    }));
+    $$('[data-act="copy-ai"]', box).forEach(b => b.addEventListener('click', async () => {
+      const card = b.closest('.lib-card');
+      const p = state.papers.find(x => x.id === card.dataset.id); if (!p) return;
+      const ok = await copyText(NLKeys.aiPromptText(p));
+      toast(ok ? '한국어로 쉽게 풀기 프롬프트를 복사했어요' : '복사하지 못했어요');
     }));
     $$('[data-del]', box).forEach(b => b.addEventListener('click', async () => {
       const p = state.papers.find(x => x.id === b.dataset.del); if (!p) return;

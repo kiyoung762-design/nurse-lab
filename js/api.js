@@ -19,99 +19,118 @@
     return String(s || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
-  /* ---------- PubMed ---------- */
+  /* ---------- PubMed ----------
+   * NCBI E-utilities 는 짧은 간격의 연속 요청에 CORS 헤더 없는 오류로 응답하는 경우가 있어
+   * 요청을 한 줄로 세워 400ms 간격으로 보낸다. (esearch → efetch 2회만 사용: efetch XML 에 메타·초록이 모두 있음)
+   */
+  let eutilsQueue = Promise.resolve();
+  function eutilsGet(url) {
+    const run = async () => {
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) await sleep(800 * attempt);
+        try {
+          const res = await fetchWithTimeout(url, {}, 20000);
+          return await res.text();
+        } catch (e) { lastErr = e; }
+      }
+      throw lastErr || new Error('PubMed 요청 실패');
+    };
+    const p = eutilsQueue.then(run, run);
+    eutilsQueue = p.then(() => sleep(420), () => sleep(420));
+    return p;
+  }
+
   async function searchPubMed(query, opts) {
     const max = opts.perSource || 15;
     const base = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
-    const p = new URLSearchParams({ db: 'pubmed', term: query, retmode: 'json', retmax: String(max), sort: opts.sort === 'latest' ? 'pub_date' : 'relevance' });
+    const p = new URLSearchParams({ db: 'pubmed', term: query, retmode: 'json', retmax: String(max), sort: opts.sort === 'latest' ? 'pub_date' : 'relevance', tool: 'nurselab' });
     if (opts.fromYear) {
       p.set('datetype', 'pdat');
       p.set('mindate', opts.fromYear + '/01/01');
       p.set('maxdate', (new Date().getFullYear() + 1) + '/12/31');
     }
-    const sRes = await fetchWithTimeout(base + 'esearch.fcgi?' + p.toString());
-    const sJson = await sRes.json();
+    const sTxt = await eutilsGet(base + 'esearch.fcgi?' + p.toString());
+    let sJson;
+    try { sJson = JSON.parse(sTxt); } catch (e) { throw new Error('PubMed 응답 형식 오류'); }
     const ids = (sJson.esearchresult && sJson.esearchresult.idlist) || [];
     if (!ids.length) return [];
 
-    // esummary (메타) 와 efetch (초록·저자) 를 병렬로
-    const sumUrl = base + 'esummary.fcgi?db=pubmed&retmode=json&id=' + ids.join(',');
-    const fetchUrl = base + 'efetch.fcgi?db=pubmed&retmode=xml&id=' + ids.join(',');
-    const [sumRes, xmlRes] = await Promise.all([
-      fetchWithTimeout(sumUrl).then(r => r.json()).catch(() => null),
-      fetchWithTimeout(fetchUrl).then(r => r.text()).catch(() => '')
-    ]);
-
-    const detail = {};
+    const xmlRes = await eutilsGet(base + 'efetch.fcgi?db=pubmed&retmode=xml&id=' + ids.slice(0, max).join(','));
+    const out = [];
     try {
       const doc = new DOMParser().parseFromString(xmlRes, 'text/xml');
       doc.querySelectorAll('PubmedArticle').forEach(art => {
-        const pmid = (art.querySelector('PMID') && art.querySelector('PMID').textContent || '').trim();
+        const pmidEl = art.querySelector('MedlineCitation > PMID');
+        const pmid = (pmidEl && pmidEl.textContent || '').trim();
+        if (!pmid) return;
+        const artEl = art.querySelector('Article');
+        if (!artEl) return;
+        const titleEl = artEl.querySelector('ArticleTitle');
+        const title = (titleEl ? titleEl.textContent : '').replace(/\s+/g, ' ').replace(/\.$/, '').trim();
         const absParts = [];
-        art.querySelectorAll('Abstract > AbstractText').forEach(a => {
+        artEl.querySelectorAll('Abstract > AbstractText').forEach(a => {
           const label = a.getAttribute('Label');
-          absParts.push((label ? label + ': ' : '') + a.textContent.trim());
+          const txt = (a.textContent || '').replace(/\s+/g, ' ').trim();
+          if (txt) absParts.push((label ? label + ': ' : '') + txt);
         });
         const authors = [];
-        art.querySelectorAll('AuthorList > Author').forEach(a => {
+        artEl.querySelectorAll('AuthorList > Author').forEach(a => {
           const ln = a.querySelector('LastName'), fn = a.querySelector('ForeName'), cn = a.querySelector('CollectiveName');
           if (ln) authors.push({ family: ln.textContent.trim(), given: (fn && fn.textContent.trim()) || '' });
           else if (cn) authors.push({ collective: cn.textContent.trim() });
         });
-        const doiEl = art.querySelector('PubmedData ArticleIdList ArticleId[IdType="doi"]');
-        const pidEl = art.querySelector('PubmedData ArticleIdList ArticleId[IdType="pmc"]');
-        const vol = art.querySelector('JournalIssue Volume'), iss = art.querySelector('JournalIssue Issue'), pg = art.querySelector('Pagination MedlinePgn');
-        detail[pmid] = {
-          abstract: absParts.join(' '),
-          authors: authors,
-          doi: doiEl ? doiEl.textContent.trim() : '',
-          pmc: pidEl ? pidEl.textContent.trim() : '',
+        const jTitle = artEl.querySelector('Journal > Title'), jAbbr = artEl.querySelector('Journal > ISOAbbreviation');
+        const journal = (jTitle && jTitle.textContent.trim()) || (jAbbr && jAbbr.textContent.trim()) || '';
+        const pubDate = artEl.querySelector('JournalIssue > PubDate');
+        let year = '';
+        if (pubDate) {
+          const y = pubDate.querySelector('Year');
+          year = y ? y.textContent.trim() : ((pubDate.querySelector('MedlineDate') && pubDate.querySelector('MedlineDate').textContent.match(/\d{4}/) || [''])[0]);
+        }
+        if (!year) { const ad = artEl.querySelector('ArticleDate Year'); if (ad) year = ad.textContent.trim(); }
+        const vol = artEl.querySelector('JournalIssue > Volume');
+        const iss = artEl.querySelector('JournalIssue > Issue');
+        const pgn = artEl.querySelector('Pagination > MedlinePgn');
+        let pages = pgn ? pgn.textContent.trim() : '';
+        if (!pages) {
+          const sp = artEl.querySelector('Pagination > StartPage'), ep = artEl.querySelector('Pagination > EndPage');
+          if (sp) pages = sp.textContent.trim() + (ep ? '-' + ep.textContent.trim() : '');
+        }
+        let doi = '';
+        artEl.querySelectorAll('ELocationID').forEach(el => { if (!doi && (el.getAttribute('EIdType') || '').toLowerCase() === 'doi') doi = el.textContent.trim(); });
+        let pmc = '';
+        art.querySelectorAll('PubmedData > ArticleIdList > ArticleId').forEach(el => {
+          const t = (el.getAttribute('IdType') || '').toLowerCase();
+          if (t === 'doi' && !doi) doi = el.textContent.trim();
+          if (t === 'pmc') pmc = el.textContent.trim();
+        });
+        const display = authors.map(a => a.collective ? a.collective : (a.given ? a.given + ' ' + a.family : a.family));
+        out.push({
+          id: 'pmid:' + pmid,
+          source: 'PubMed',
+          title: title,
+          authors: display,
+          apaAuthors: formatApaAuthors(authors),
+          journal: journal,
+          year: year,
           volume: vol ? vol.textContent.trim() : '',
           issue: iss ? iss.textContent.trim() : '',
-          pages: pg ? pg.textContent.trim() : ''
-        };
-      });
-    } catch (e) { /* XML 파싱 실패해도 esummary 로 표시 */ }
-
-    const result = sumRes && sumRes.result ? sumRes.result : {};
-    return ids.map(id => {
-      const r = result[id] || {};
-      const d = detail[id] || {};
-      let authors = d.authors || [];
-      if (!authors.length && Array.isArray(r.authors)) {
-        authors = r.authors.map(a => {
-          const nm = a.name || '';
-          const m = nm.match(/^(.*?)\s+([A-Za-z]{1,3})$/);
-          return m ? { family: m[1], given: m[2] } : { collective: nm };
+          pages: pages,
+          citations: null,
+          abstract: absParts.join(' '),
+          doi: doi,
+          pmid: pmid,
+          oaUrl: '',
+          links: {
+            pubmed: 'https://pubmed.ncbi.nlm.nih.gov/' + pmid + '/',
+            doi: doi ? 'https://doi.org/' + doi : '',
+            pmc: pmc ? 'https://www.ncbi.nlm.nih.gov/pmc/articles/' + pmc + '/' : ''
+          }
         });
-      }
-      const doi = d.doi || (r.articleids || []).filter(x => x.idtype === 'doi').map(x => x.value)[0] || '';
-      const year = ((r.pubdate || '').match(/\d{4}/) || [''])[0];
-      const display = authors.map(a => a.collective ? a.collective : (a.given ? a.given + ' ' + a.family : a.family));
-      const paper = {
-        id: 'pmid:' + id,
-        source: 'PubMed',
-        title: (r.title || '').replace(/\.$/, ''),
-        authors: display,
-        apaAuthors: formatApaAuthors(authors),
-        journal: r.source || '',
-        year: year,
-        volume: d.volume || r.volume || '',
-        issue: d.issue || r.issue || '',
-        pages: d.pages || r.pages || '',
-        citations: null,
-        abstract: d.abstract || '',
-        doi: doi,
-        pmid: id,
-        oaUrl: '',
-        links: {
-          pubmed: 'https://pubmed.ncbi.nlm.nih.gov/' + id + '/',
-          doi: doi ? 'https://doi.org/' + doi : '',
-          pmc: d.pmc ? 'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC' + d.pmc + '/' : ''
-        }
-      };
-      return paper;
-    }).filter(p => p.title);
+      });
+    } catch (e) { throw new Error('PubMed 결과를 읽지 못했습니다'); }
+    return out.filter(p => p.title);
   }
 
   /* ---------- OpenAlex ---------- */
