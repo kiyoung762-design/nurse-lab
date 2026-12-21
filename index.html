@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>널스랩 NurseLab — 간호대학원 연구 워크스페이스</title>
+  <meta name="description" content="내분비 외래 간호사와 간호대학원생을 위한 수업 녹음·노트, 논문 검색, 논문 작성 올인원 워크스페이스">
+  <meta name="theme-color" content="#0F766E">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip" href="#main">본문으로</a>
+
+<div class="app">
+  <!-- 데스크톱 사이드바 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="assets/icon.svg" alt="" class="brand-logo">
+      <div>
+        <div class="brand-name">널스랩 <span>NurseLab</span></div>
+        <div class="brand-sub">내분비 외래 · 간호대학원 연구 워크스페이스</div>
+      </div>
+    </div>
+    <nav class="side-nav" aria-label="주요 메뉴">
+      <button class="nav-btn" data-tab="home"><span class="nav-ico" aria-hidden="true">⌂</span>홈</button>
+      <button class="nav-btn" data-tab="record"><span class="nav-ico" aria-hidden="true">◉</span>녹음·노트</button>
+      <button class="nav-btn" data-tab="search"><span class="nav-ico" aria-hidden="true">⌕</span>논문검색</button>
+      <button class="nav-btn" data-tab="research"><span class="nav-ico" aria-hidden="true">✎</span>내 연구</button>
+      <button class="nav-btn" data-tab="library"><span class="nav-ico" aria-hidden="true">▤</span>서재·백업</button>
+    </nav>
+    <div class="side-foot">
+      <button class="icon-btn theme-toggle" type="button" aria-label="다크 모드 전환" title="다크 모드 전환"><span class="theme-ico">◐</span></button>
+      <p>모든 기록은 이 브라우저에만 저장됩니다.</p>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <div class="brand brand-mobile">
+        <img src="assets/icon.svg" alt="" class="brand-logo">
+        <div>
+          <div class="brand-name">널스랩 <span>NurseLab</span></div>
+          <div class="brand-sub">내분비 외래 · 간호대학원</div>
+        </div>
+      </div>
+      <h1 class="page-title" id="pageTitle">홈</h1>
+      <button class="icon-btn theme-toggle" type="button" aria-label="다크 모드 전환" title="다크 모드 전환"><span class="theme-ico">◐</span></button>
+    </header>
+
+    <main id="main">
+      <!-- ================= 홈 ================= -->
+      <section class="view" id="view-home" data-view="home" aria-labelledby="pageTitle">
+        <div class="sample-banner" id="sampleBanner" hidden>
+          <span>처음 보시는 화면이라 <b>예시</b> 수업 노트 2개와 <b>예시</b> 연구 초안이 들어 있어요.</span>
+          <button class="text-btn" id="clearSamplesBtn" type="button">예시 지우고 시작</button>
+        </div>
+
+        <div class="home-top">
+          <div class="card dday-card">
+            <div class="eyebrow">다음 대학원 수업</div>
+            <div class="dday-row">
+              <div class="dday-num" id="homeDday">D-1</div>
+              <div class="dday-meta">
+                <div class="dday-date" id="homeDdayDate">—</div>
+                <div class="dday-sem" id="homeSemester">—</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card stats-card">
+            <div class="stat"><div class="stat-num" id="statNotes">0</div><div class="stat-label">수업 문서</div></div>
+            <div class="stat"><div class="stat-num" id="statAudio">0분</div><div class="stat-label">총 녹음</div></div>
+            <div class="stat"><div class="stat-num" id="statPapers">0</div><div class="stat-label">저장 논문</div></div>
+            <div class="stat"><div class="stat-num" id="statChars">0자</div><div class="stat-label">연구 초안</div></div>
+          </div>
+        </div>
+
+        <div class="quick-row">
+          <button class="btn primary" id="qaRecord" type="button">수업 녹음 시작</button>
+          <button class="btn ghost" id="qaSearch" type="button">논문 검색</button>
+          <button class="btn ghost" id="qaResearch" type="button">내 연구 이어쓰기</button>
+        </div>
+
+        <div class="card cal-card">
+          <div class="card-head">
+            <h2>이번 달 근무표</h2>
+            <div class="cal-nav">
+              <button class="icon-btn" id="calPrev" type="button" aria-label="이전 달">‹</button>
+              <span class="cal-title" id="calTitle">—</span>
+              <button class="icon-btn" id="calNext" type="button" aria-label="다음 달">›</button>
+            </div>
+          </div>
+          <div class="paint-chips" id="paintChips" role="group" aria-label="근무표 칠하기"></div>
+          <div class="cal-grid" id="calGrid" role="grid" aria-label="근무 캘린더"></div>
+          <p class="cal-stats" id="calStats"></p>
+        </div>
+
+        <div class="card recent-card">
+          <div class="card-head">
+            <h2>최근 수업 노트</h2>
+            <button class="text-btn" id="recentAllBtn" type="button">전체 보기</button>
+          </div>
+          <div id="recentNotes" class="note-list"></div>
+        </div>
+      </section>
+
+      <!-- ================= 녹음·노트 ================= -->
+      <section class="view" id="view-record" data-view="record" hidden>
+        <div class="card rec-card">
+          <div class="rec-top">
+            <div>
+              <div class="eyebrow" id="recEyebrow">수업 녹음</div>
+              <div class="rec-timer" id="recTimer" aria-live="off">00:00:00</div>
+            </div>
+            <div class="rec-state" id="recStateLabel">대기 중</div>
+          </div>
+          <canvas id="recWave" class="rec-wave" height="56" aria-hidden="true"></canvas>
+          <div class="rec-controls">
+            <button class="btn primary" id="recStartBtn" type="button">녹음 시작</button>
+            <button class="btn ghost" id="recPauseBtn" type="button" hidden>일시정지</button>
+            <button class="btn danger" id="recStopBtn" type="button" hidden>정지</button>
+          </div>
+          <div class="bm-row" id="bmRow" hidden>
+            <button class="bm-chip" type="button" data-bm="important">중요</button>
+            <button class="bm-chip" type="button" data-bm="idea">논문 아이디어</button>
+            <button class="bm-chip" type="button" data-bm="question">질문</button>
+            <button class="bm-chip" type="button" data-bm="ref">참고문헌</button>
+          </div>
+          <p class="hint" id="sttStatus">실시간 받아쓰기는 녹음을 시작하면 자동으로 켜집니다. (Chrome·Edge 권장)</p>
+        </div>
+
+        <div class="card editor-card">
+          <div class="card-head">
+            <h2 id="editorHeading">새 수업 노트</h2>
+            <button class="text-btn" id="newNoteBtn" type="button">새 노트</button>
+          </div>
+
+          <div class="field-row">
+            <label class="field grow">
+              <span>제목</span>
+              <input type="text" id="noteTitle" placeholder="예: 간호연구방법론 3주차 — CGM 교육 연구설계">
+            </label>
+          </div>
+          <div class="field-row two">
+            <label class="field">
+              <span>과목</span>
+              <select id="noteCourse"></select>
+            </label>
+            <label class="field">
+              <span>수업 날짜</span>
+              <input type="date" id="noteDate">
+            </label>
+          </div>
+          <button class="text-btn small" id="addCourseBtn" type="button">+ 과목 추가</button>
+
+          <label class="field">
+            <span>노트 본문 <em id="noteBodyCount">0자</em></span>
+            <textarea id="noteBody" rows="9" placeholder="녹음 중 받아쓰기 내용이 여기에 쌓입니다. 직접 입력하거나 .txt/.md 파일을 불러올 수도 있어요."></textarea>
+          </label>
+
+          <div class="audio-panel" id="audioPanel" hidden>
+            <div class="audio-meta" id="audioInfo">저장된 녹음</div>
+            <audio id="audioPlayer" controls preload="metadata"></audio>
+            <div class="audio-actions">
+              <button class="text-btn" id="audioDownloadBtn" type="button">오디오 파일 저장</button>
+              <button class="text-btn" id="audioDeleteBtn" type="button">녹음 삭제</button>
+            </div>
+          </div>
+
+          <div class="editor-actions">
+            <button class="btn primary" id="saveNoteBtn" type="button">저장</button>
+            <button class="btn ghost" id="summarizeBtn" type="button">요약·키워드</button>
+          </div>
+          <details class="more">
+            <summary>내보내기 · 불러오기</summary>
+            <div class="more-row">
+              <button class="text-btn" id="exportMdBtn" type="button">.md 저장</button>
+              <button class="text-btn" id="exportDocBtn" type="button">Word(.doc)</button>
+              <button class="text-btn" id="printNoteBtn" type="button">인쇄 / PDF</button>
+              <button class="text-btn" id="deleteNoteBtn" type="button">이 노트 삭제</button>
+              <label class="text-btn file-label">파일 불러오기 (.txt/.md)
+                <input type="file" id="importNoteFile" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden>
+              </label>
+            </div>
+          </details>
+
+          <div class="summary-panel" id="summaryPanel" hidden>
+            <div class="summary-title">자동 요약</div>
+            <p class="summary-line" id="sumLine"></p>
+            <div class="summary-block">
+              <div class="summary-label">핵심 키워드 <span>탭하면 논문 검색으로 이동</span></div>
+              <div class="kw-chips" id="sumKw"></div>
+            </div>
+            <div class="summary-block" id="sumStatsBlock">
+              <div class="summary-label">통계 · 수치</div>
+              <div class="kw-chips" id="sumStats"></div>
+            </div>
+            <div class="summary-block" id="sumActionBlock">
+              <div class="summary-label">과제 · 일정</div>
+              <ul class="action-list" id="sumActions"></ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="card notes-card">
+          <div class="card-head">
+            <h2>수업 문서 <span class="count" id="notesCount">0</span></h2>
+          </div>
+          <div id="notesList" class="note-list"></div>
+        </div>
+      </section>
+
+      <!-- ================= 논문검색 ================= -->
+      <section class="view" id="view-search" data-view="search" hidden>
+        <form class="search-bar" id="searchForm" role="search">
+          <input type="search" id="searchInput" placeholder="예: 당뇨병 자기관리, continuous glucose monitoring" autocomplete="off">
+          <button class="btn primary" id="searchBtn" type="submit">검색</button>
+        </form>
+
+        <div class="chips" id="recChips" aria-label="내분비 추천 검색어"></div>
+
+        <div class="filter-row">
+          <div class="chips source-chips" role="group" aria-label="검색 소스">
+            <button class="chip on" type="button" data-source="all">전체</button>
+            <button class="chip" type="button" data-source="pubmed">PubMed</button>
+            <button class="chip" type="button" data-source="openalex">OpenAlex</button>
+            <button class="chip" type="button" data-source="crossref">CrossRef</button>
+          </div>
+          <div class="selects">
+            <select id="yearFilter" aria-label="연도 필터">
+              <option value="all">전체 연도</option>
+              <option value="3">최근 3년</option>
+              <option value="5">최근 5년</option>
+              <option value="10">최근 10년</option>
+            </select>
+            <select id="sortFilter" aria-label="정렬">
+              <option value="relevance">관련도순</option>
+              <option value="latest">최신순</option>
+              <option value="cited">인용순</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="db-links" id="dbLinks"></div>
+
+        <div class="search-status" id="searchStatus" aria-live="polite"></div>
+        <div id="searchResults" class="results"></div>
+      </section>
+
+      <!-- ================= 내 연구 ================= -->
+      <section class="view" id="view-research" data-view="research" hidden>
+        <div class="proj-bar">
+          <select id="projectSelect" aria-label="연구 프로젝트"></select>
+          <button class="text-btn" id="newProjectBtn" type="button">+ 새 연구</button>
+          <button class="text-btn" id="deleteProjectBtn" type="button">삭제</button>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>연구 개요</h2><span class="saved-flag" id="projSaved"></span></div>
+          <label class="field">
+            <span>연구 제목</span>
+            <input type="text" id="projTitle" placeholder="예: CGM 연계 모바일 간호교육이 제2형 당뇨병 환자의 자기관리에 미치는 효과">
+          </label>
+          <div class="field-row two">
+            <label class="field">
+              <span>연구 유형</span>
+              <select id="projType"></select>
+            </label>
+          </div>
+          <div class="pico-grid">
+            <label class="field pico p"><span>P · 대상자</span><textarea id="picoP" rows="2" placeholder="제2형 당뇨병 외래 환자"></textarea></label>
+            <label class="field pico i"><span>I · 중재 / 요인</span><textarea id="picoI" rows="2" placeholder="모바일·CGM 연계 간호교육"></textarea></label>
+            <label class="field pico c"><span>C · 비교군</span><textarea id="picoC" rows="2" placeholder="일반 외래 교육"></textarea></label>
+            <label class="field pico o"><span>O · 결과변수</span><textarea id="picoO" rows="2" placeholder="당화혈색소(HbA1c), 자기효능감"></textarea></label>
+          </div>
+          <label class="field">
+            <span>연구 목적</span>
+            <textarea id="projPurpose" rows="2" placeholder="이 연구는 ~을 규명하고자 한다."></textarea>
+          </label>
+          <label class="field">
+            <span>연구 가설</span>
+            <textarea id="projHypothesis" rows="2" placeholder="가설 1. ..."></textarea>
+          </label>
+          <label class="field">
+            <span>지도교수 피드백 메모</span>
+            <textarea id="projAdvisor" rows="2" placeholder="교수님 코멘트를 그대로 적어 두세요."></textarea>
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>논문 초안</h2>
+            <span class="count" id="chapterTotal">0자</span>
+          </div>
+          <div class="chapter-tabs" id="chapterTabs" role="tablist"></div>
+          <div class="chapter-actions">
+            <button class="text-btn" id="insertNoteBtn" type="button">수업 문서 인용</button>
+            <button class="text-btn" id="insertPaperBtn" type="button">논문 APA 7판 인용</button>
+          </div>
+          <textarea id="chapterEditor" class="chapter-editor" rows="12" placeholder="이 장의 내용을 작성하세요."></textarea>
+          <div class="chapter-foot"><span id="chapterCount">0자</span></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>IRB 심의 체크리스트</h2><span class="count" id="irbCount">0 / 8</span></div>
+          <div class="progress"><span id="irbBar" style="width:0%"></span></div>
+          <ul class="check-list" id="irbList"></ul>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>석사논문 품질 체크리스트</h2><span class="count" id="thesisCount">0 / 10</span></div>
+          <div class="progress"><span id="thesisBar" style="width:0%"></span></div>
+          <ul class="check-list" id="thesisList"></ul>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>함께 연구하는 AI 프롬프트</h2>
+            <button class="btn primary small-btn" id="genPromptsBtn" type="button">프롬프트 만들기</button>
+          </div>
+          <p class="hint">내 PICO, 수업 노트 핵심, 저장한 논문 목록을 자동으로 묶어 5가지 프롬프트를 만듭니다. 복사해서 ChatGPT·Claude·Gemini에 붙여 넣으세요.</p>
+          <div id="promptList" class="prompt-list"></div>
+        </div>
+      </section>
+
+      <!-- ================= 서재·백업 ================= -->
+      <section class="view" id="view-library" data-view="library" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2>저장한 논문 <span class="count" id="libCount">0</span></h2>
+            <div class="lib-tools">
+              <button class="text-btn" id="copyAllApaBtn" type="button">APA 참고문헌 일괄 복사</button>
+              <button class="text-btn" id="toggleMatrixBtn" type="button">비교표 보기</button>
+            </div>
+          </div>
+          <div class="chips" id="libFilters" role="group" aria-label="읽기 상태 필터">
+            <button class="chip on" type="button" data-status="all">전체</button>
+            <button class="chip" type="button" data-status="todo">읽을 예정</button>
+            <button class="chip" type="button" data-status="reading">읽는 중</button>
+            <button class="chip" type="button" data-status="cited">인용 완료</button>
+          </div>
+          <div id="libraryList" class="results"></div>
+          <p class="empty" id="libraryEmpty" hidden>아직 저장한 논문이 없어요. <b>논문검색</b>에서 마음에 드는 논문을 찾아 <b>★ 서재에 저장</b>을 눌러 보세요.</p>
+          <div id="matrixWrap" class="matrix-wrap" hidden>
+            <table class="matrix" id="matrixTable"></table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>백업 · 복원</h2></div>
+          <div class="backup-grid">
+            <button class="btn ghost" id="exportJsonBtn" type="button">JSON 백업 내보내기</button>
+            <label class="btn ghost file-label">JSON 백업 가져오기
+              <input type="file" id="importJsonInput" accept=".json,application/json" hidden>
+            </label>
+            <button class="btn ghost" id="exportAllMdBtn" type="button">전체 초안·노트 .md</button>
+            <button class="btn ghost" id="exportAllDocBtn" type="button">전체 초안 .doc</button>
+          </div>
+          <p class="hint">백업 파일에는 오디오가 제외된 노트·논문·연구 초안·근무표가 담깁니다. (오디오는 이 브라우저의 IndexedDB에만 남습니다.)</p>
+          <details class="more">
+            <summary>예시 데이터 · 초기화</summary>
+            <div class="more-row">
+              <button class="text-btn" id="clearSamplesBtn2" type="button">예시 데이터만 삭제</button>
+              <button class="text-btn danger-text" id="resetAllBtn" type="button">전체 데이터 초기화</button>
+            </div>
+          </details>
+        </div>
+
+        <div class="privacy-note">
+          <b>개인정보 안내</b>
+          <p>모든 녹음·수업 노트·논문·연구 초안은 이 브라우저(IndexedDB / localStorage)에만 저장되며 외부 서버로 전송되지 않습니다. 논문 검색 시 입력한 검색어만 PubMed · OpenAlex · CrossRef 공개 API로 전송됩니다.</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- 모바일 하단 탭 -->
+    <nav class="tabbar" aria-label="하단 메뉴">
+      <button class="tab-btn" data-tab="home"><span aria-hidden="true">⌂</span>홈</button>
+      <button class="tab-btn" data-tab="record"><span aria-hidden="true">◉</span>녹음·노트</button>
+      <button class="tab-btn" data-tab="search"><span aria-hidden="true">⌕</span>논문검색</button>
+      <button class="tab-btn" data-tab="research"><span aria-hidden="true">✎</span>내 연구</button>
+      <button class="tab-btn" data-tab="library"><span aria-hidden="true">▤</span>서재·백업</button>
+    </nav>
+  </div>
+</div>
+
+<!-- 공용 모달 -->
+<div class="modal-backdrop" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <h3 id="modalTitle">선택</h3>
+      <button class="icon-btn" id="modalClose" type="button" aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="printArea" class="print-area" aria-hidden="true"></div>
+
+<script src="js/data.js"></script>
+<script src="js/db.js"></script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

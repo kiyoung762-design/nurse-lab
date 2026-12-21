@@ -1,0 +1,17 @@
+{
+  "name": "널스랩 — NurseLab | 간호대학원 연구 워크스페이스",
+  "short_name": "널스랩",
+  "description": "내분비 외래 간호사 & 간호대학원생을 위한 수업 녹음·노트, 논문 검색, 논문 작성 올인원 워크스페이스",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0F766E",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
