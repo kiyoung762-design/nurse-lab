@@ -489,4 +489,9 @@ details.more[open] > summary::before { transform: rotate(90deg); }
   .wiz-steps { gap: 4px; }
   .wiz-step { font-size: 10px; }
   .key-row { grid-template-columns: 16px 30px 1fr; font-size: 12.5px; }
+  #recChips { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -16px; padding: 0 16px 4px; scrollbar-width: none; }
+  #recChips::-webkit-scrollbar { display: none; }
+  #recChips .chip { flex: 0 0 auto; }
+  #libFilters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #libFilters .chip { flex: 0 0 auto; }
 }
